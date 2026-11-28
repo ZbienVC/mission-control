@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { checkBasicAuth } from './lib/basicAuth';
 
 // No default login: the username and password come only from Vercel's environment settings.
 // If they're missing, the site stays locked rather than falling back to a known password.
@@ -10,18 +11,8 @@ export function middleware(req: NextRequest) {
     return new NextResponse('Login is not configured: set AUTH_USER and AUTH_PASS in Vercel.', { status: 503 });
   }
 
-  const auth = req.headers.get('authorization') ?? '';
-
-  if (auth.startsWith('Basic ')) {
-    try {
-      const decoded = atob(auth.slice(6));
-      const colon = decoded.indexOf(':');
-      const user = decoded.slice(0, colon);
-      const pass = decoded.slice(colon + 1);
-      if (user === VALID_USER && pass === VALID_PASS) {
-        return NextResponse.next();
-      }
-    } catch {}
+  if (checkBasicAuth(req.headers.get('authorization'), VALID_USER, VALID_PASS)) {
+    return NextResponse.next();
   }
 
   return new NextResponse('Access denied', {
