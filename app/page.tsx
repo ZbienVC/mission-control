@@ -1017,7 +1017,9 @@ function RDTeam() {
       clearInterval(phaseInterval);
 
       if (!res.ok) {
-        setFetchError('Session failed. Check ANTHROPIC_API_KEY.');
+        // Show the server's own reason (too long, daily limit reached) when it gives one.
+        const err = await res.json().catch(() => ({})) as { error?: string };
+        setFetchError(err.error ?? 'Session failed. Check ANTHROPIC_API_KEY.');
       } else {
         const session = await res.json() as RDSession;
         setSessions(prev => [session, ...prev.filter(s => s.id !== session.id)]);

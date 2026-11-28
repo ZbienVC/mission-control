@@ -3,6 +3,10 @@ import { readFile, writeFile, mkdir } from 'fs/promises';
 import path from 'path';
 import type { RDSession, RDMessage, RDCache, AgentRole } from '../../../../lib/rdteam';
 import { AGENT_NAMES, BUSINESS_CONTEXT, getPersonaPrompt } from '../../../../lib/rdteam';
+import { cleanTopicInput, reserveCalls } from '../../../../lib/aiGuard';
+
+// One session = 4 analysis calls + 4 debate calls + 1 editor memo.
+const CALLS_PER_SESSION = 9;
 
 const CACHE_PATH = path.join(process.cwd(), 'data', 'rd-cache.json');
 const MAX_SESSIONS = 20;
@@ -60,16 +64,22 @@ async function saveCache(session: RDSession): Promise<void> {
 }
 
 export async function POST(req: NextRequest) {
-  const body = await req.json() as { topic: string; project?: string };
-  const { topic, project } = body;
+  let body: unknown;
+  try { body = await req.json(); }
+  catch { return NextResponse.json({ error: 'Send JSON with a topic.' }, { status: 400 }); }
 
-  if (!topic?.trim()) {
-    return NextResponse.json({ error: 'topic required' }, { status: 400 });
+  const input = cleanTopicInput(body);
+  if (!input.ok) return NextResponse.json({ error: input.error }, { status: 400 });
+  const { topic, project } = input;
+
+  // Stop before spending anything if today's budget of model calls is used up.
+  if (!reserveCalls(CALLS_PER_SESSION)) {
+    return NextResponse.json({ error: 'Daily AI call limit reached. Try again tomorrow, or raise AI_DAILY_CALL_CAP.' }, { status: 429 });
   }
 
   const session: RDSession = {
     id: crypto.randomUUID(),
-    topic: topic.trim(),
+    topic,
     project,
     status: 'running',
     messages: [],
@@ -122,6 +132,9 @@ export async function POST(req: NextRequest) {
     console.error('R&D session error:', err);
   }
 
-  await saveCache(session);
+  // Saving can fail (Vercel's disk is read-only). The session is already paid
+  // for, so still hand it back instead of throwing the work away.
+  try { await saveCache(session); }
+  catch (err) { console.error('Could not save R&D session:', err); }
   return NextResponse.json(session);
 }

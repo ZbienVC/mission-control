@@ -2,6 +2,10 @@ import { NextResponse } from 'next/server';
 import { readFile, writeFile, mkdir } from 'fs/promises';
 import path from 'path';
 import { BUSINESS_CONTEXT } from '../../../lib/rdteam';
+import { reserveCalls } from '../../../lib/aiGuard';
+
+// One run = 1 planning call + 1 writing call.
+const CALLS_PER_RUN = 2;
 
 const LOG_PATH = path.join(process.cwd(), 'data', 'autonomous-log.json');
 const MAX_TASKS = 30;
@@ -114,6 +118,11 @@ async function saveLog(task: AutonomousTask): Promise<void> {
 }
 
 export async function POST() {
+  // Stop before spending anything if today's budget of model calls is used up.
+  if (!reserveCalls(CALLS_PER_RUN)) {
+    return NextResponse.json({ error: 'Daily AI call limit reached. Try again tomorrow, or raise AI_DAILY_CALL_CAP.' }, { status: 429 });
+  }
+
   // Step 1: Situation assessment
   const assessmentSystem = `You are Zach's autonomous AI employee. You work while he sleeps. Your job is to analyze his business and execute one high-value task.`;
   const assessmentUser = `Business context:\n${BUSINESS_CONTEXT}\n\nCurrent date/time: ${new Date().toISOString()}\n\nBased on Zach's goals and current project status, decide ONE task to do right now that will bring him closer to his goals.\n\nChoose from these task types:\n1. "feature_spec" — Write a detailed feature specification for a new feature\n2. "market_analysis" — Analyze a market opportunity or competitor\n3. "growth_strategy" — Write a specific growth/acquisition strategy\n4. "technical_review" — Review architecture and suggest improvements\n5. "content_brief" — Write a content/marketing brief\n6. "revenue_analysis" — Analyze revenue opportunities and pricing\n\nRespond with JSON only:\n{\n  "taskType": string,\n  "project": string,\n  "title": string,\n  "rationale": string\n}`;
@@ -154,7 +163,10 @@ export async function POST() {
     executedAt: new Date().toISOString(),
   };
 
-  await saveLog(task);
+  // Saving can fail (Vercel's disk is read-only). The task is already paid for,
+  // so still send the ping and hand the result back.
+  try { await saveLog(task); }
+  catch (err) { console.error('Could not save autonomous task:', err); }
   await sendTelegram(task);
 
   return NextResponse.json(task);
