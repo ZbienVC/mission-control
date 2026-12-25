@@ -1,55 +1,71 @@
-# ⚡ Mission Control
+# Mission Control
 
-Zach's personal command center — Bloomberg terminal meets Notion, running 100% locally.
+Zach's personal command center: a single-page Next.js dashboard for tracking
+work across projects and running a few AI helpers.
 
-## Quick Start
+## What's on the page
 
-```bash
-cd mission-control
-npm run dev
-```
+- **Overview and Kanban board**: tasks across projects, moved between columns
+- **Agent Monitor**: status of the coding, research, operations and growth
+  agents and what each is working on
+- **Daily Memory**: a per-day log of notes and activity
+- **Trends**: scans X, Reddit and YouTube for tracked AI/dev keywords, scores
+  posts by how fast they gain engagement, flags spikes, and can push spikes to
+  Telegram (`/api/trending`, `/api/trending/scan`)
+- **R&D Team**: five Claude personas (strategist, engineer, growth, contrarian,
+  editor) debate a topic and write a strategy memo (`/api/rd`, `/api/rd/session`)
+- **Autonomous tasks**: Claude picks and drafts one task a day for a project and
+  can send it to Telegram (`/api/autonomous`)
 
-Open → **http://localhost:3001**
-
-> Port 3001 is used to avoid conflict with Splash Signal on port 3000.
-
-## Pages
-
-| Page | Route | What It Does |
-|------|-------|-------------|
-| Dashboard | `/` | Live clock, project status, goals, focus pad, activity feed |
-| Projects | `/projects` | Track Plato, Splash Signal, DipperAI, Portfolio with milestones + notes |
-| Goals | `/goals` | Goal cards with progress sliders, subtasks checklist, categories |
-| Tools | `/tools` | 5 mini-tools (see below) |
-| Agents | `/agents` | Autonomous agent control center (UI only, all paused) |
-| Settings | `/settings` | Profile, project URLs, notifications, data import/export |
-
-## Tools (at `/tools`)
-
-- **🔍 Token Analyzer** — Paste any Solana address → fetches DexScreener data (price, mcap, volume, 24h change)
-- **📝 Quick Notes** — Brain dump pad, saves to localStorage with timestamps
-- **🍅 Pomodoro** — 25min work / 5min break timer with session counter + browser notifications
-- **🔗 URL Health Checker** — Ping any URL via server-side proxy, shows status code + response time
-- **✍️ Markdown Notes** — Split-pane editor with live preview, named notes saved to localStorage
-
-## Data
-
-Everything is stored in **localStorage** — no database, no backend, no auth needed. It's a local tool.
-
-Use **Settings → Export** to back up your data as JSON.
+Task and memory data live in the browser's `localStorage`. The API routes cache
+their results as JSON files under `data/` (gitignored).
 
 ## Stack
 
-- Next.js 15 (App Router)
-- TypeScript
-- Tailwind CSS v4
-- react-markdown
-- DexScreener API (public, no key needed)
+Next.js 15 (App Router), React 19, TypeScript, Tailwind CSS v4. AI calls go to
+the Anthropic API from the server routes only.
 
-## Design
+## Run locally
 
-Deep navy command center aesthetic:
-- Background: `#0a0f1e`
-- Accent (emerald): `#10d9a0`
-- Secondary (blue): `#4f9deb`
-- Alert (orange): `#f97316`
+```bash
+npm install
+cp .env.example .env.local   # set AUTH_USER and AUTH_PASS at minimum
+npm run dev                  # http://localhost:3001
+```
+
+Port 3001 avoids a clash with Splash Signal on 3000. The whole site, API
+included, sits behind HTTP Basic auth (`middleware.ts`). If `AUTH_USER` or
+`AUTH_PASS` is not set, every request is refused. There is no default login.
+
+## Environment variables
+
+| Name | Needed for |
+|---|---|
+| `AUTH_USER`, `AUTH_PASS` | Basic auth login (required) |
+| `ANTHROPIC_API_KEY` | R&D Team and autonomous tasks |
+| `AI_DAILY_CALL_CAP` | Daily limit on Claude calls (optional, default 60) |
+| `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | Telegram alerts (optional) |
+| `X_BEARER_TOKEN` | X trend source (optional) |
+| `REDDIT_CLIENT_ID`, `REDDIT_CLIENT_SECRET` | Reddit trend source (optional) |
+| `YOUTUBE_API_KEY` | YouTube trend source (optional) |
+
+The daily call cap is kept in server memory, so it stops runaway loops and
+double clicks, not a determined attacker. Set a monthly spend limit in the
+Anthropic console as the real hard stop.
+
+## Tests
+
+```bash
+npm test
+```
+
+Runs the Basic auth and AI guard tests with Node's built-in test runner. No
+install needed.
+
+## Deploy notes
+
+`vercel.json` schedules `/api/trending/scan` and `/api/autonomous` once a day.
+As written those jobs do not succeed on Vercel: Vercel sends cron requests as
+`GET` while both routes only accept `POST`, the Basic auth check answers them
+with 401, and Vercel's file system is read-only outside `/tmp`, so the JSON
+caches in `data/` cannot be written. It works as a local tool today.
